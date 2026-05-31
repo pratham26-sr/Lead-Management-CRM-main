@@ -1,0 +1,88 @@
+// Linear/HubSpot inspired color palette
+$primary: #4F46E5; // Indigo, commonly used for premium modern operational tools
+$secondary: #64748B; // Slate
+$success: #10B981; // Emerald
+$info: #0EA5E9; // Light Blue
+$warning: #F59E0B; // Amber
+$danger: #EF4444; // Red
+$light: #F8FAFC;
+$dark: #0F172A;
+
+// Typography (Linear inspired)
+$font-family-base: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+$font-weight-normal: 400;
+$font-weight-medium: 500;
+$font-weight-semibold: 600;
+$font-weight-bold: 700;
+
+$body-color: #334155; // Slate 700
+$headings-color: #0F172A; // Slate 900
+$headings-font-weight: 600;
+$h1-font-size: 1.875rem; // 30px
+$h2-font-size: 1.5rem;   // 24px
+$h3-font-size: 1.25rem;  // 20px
+$h4-font-size: 1.125rem; // 18px
+$h5-font-size: 1rem;     // 16px
+$h6-font-size: 0.875rem; // 14px
+
+$small-font-size: 0.875rem;
+
+// Spacing (Linear inspired - tight and intentional)
+$spacer: 1rem;
+$spacers: (
+  0: 0,
+  1: $spacer * 0.25, // 4px
+  2: $spacer * 0.5,  // 8px
+  3: $spacer * 0.75, // 12px
+  4: $spacer * 1,    // 16px
+  5: $spacer * 1.5,  // 24px
+  6: $spacer * 2,    // 32px
+  7: $spacer * 3,    // 48px
+  8: $spacer * 4     // 64px
+);
+
+// Components
+$border-radius: 0.5rem; // 8px
+$border-radius-sm: 0.375rem; // 6px
+$border-radius-lg: 0.75rem; // 12px
+
+$border-color: #E2E8F0; // Slate 200
+$box-shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+$box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+$box-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+
+$btn-font-weight: $font-weight-medium;
+$btn-padding-y: 0.5rem;
+$btn-padding-x: 1rem;
+$btn-border-radius: $border-radius-sm;
+$btn-box-shadow: $box-shadow-sm;
+
+$card-border-color: $border-color;
+$card-border-radius: $border-radius-lg;
+$card-box-shadow: $box-shadow-sm;
+$card-spacer-y: 1.25rem;
+$card-spacer-x: 1.25rem;
+$card-cap-bg: transparent;
+
+$input-border-color: #CBD5E1; // Slate 300
+$input-focus-border-color: $primary;
+$input-focus-box-shadow: 0 0 0 0.2rem rgba($primary, 0.25);
+$input-padding-y: 0.5rem;
+$input-padding-x: 0.75rem;
+
+// Sidebar Variables (Custom)
+$sidebar-width: 260px;
+$sidebar-bg: #FFFFFF;
+$sidebar-border-color: $border-color;
+$sidebar-color: $body-color;
+$sidebar-hover-bg: #F1F5F9; // Slate 100
+$sidebar-active-bg: #EEF2FF; // Indigo 50
+$sidebar-active-color: $primary;
+
+// Header Variables (Custom)
+$header-height: 64px;
+$header-bg: #FFFFFF;
+$header-border-color: $border-color;
+
+// Body
+$body-bg: #F8FAFC; // Slate 50

@@ -1,0 +1,512 @@
+// ─── Prisma Schema ────────────────────────────────────────────────────────────
+// AI-Powered CRM for Lead Management
+// PostgreSQL + UUID primary keys + Soft Deletes
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ────────────────────────────────────────────────────────────────────
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  SALES_USER
+  AI_AGENT
+}
+
+enum QualificationStatus {
+  QUALIFIED
+  NOT_QUALIFIED
+  INTERESTED_FUTURE
+  NOT_INTERESTED
+  INVALID_NUMBER
+  NOT_REACHABLE
+  CALL_BACK_LATER
+  WRONG_NUMBER
+  DUPLICATE
+}
+
+enum AICallStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  SKIPPED
+}
+
+// Activity & Audit Enums
+enum ActivityType {
+  NOTE
+  CALL
+  EMAIL
+  MEETING
+  TASK
+  STATUS_CHANGE
+  ASSIGNMENT_CHANGE
+  DOCUMENT_UPLOAD
+  SYSTEM
+}
+
+enum AuditAction {
+  CREATE
+  READ
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  REGISTER
+  REFRESH_TOKEN
+  PASSWORD_CHANGE
+  ROLE_CHANGE
+  LEAD_ASSIGN
+  LEAD_STATUS_CHANGE
+  EXPORT
+}
+
+enum StorageProvider {
+  LOCAL
+  S3
+}
+
+// ─── User & Auth ──────────────────────────────────────────────────────────────
+
+model User {
+  id              String    @id @default(uuid()) @db.Uuid
+  email           String    @unique
+  passwordHash    String    @map("password_hash")
+  firstName       String    @map("first_name") @db.VarChar(100)
+  lastName        String    @map("last_name") @db.VarChar(100)
+  role            Role      @default(SALES_USER)
+  isActive        Boolean   @default(true) @map("is_active")
+  isEmailVerified Boolean   @default(false) @map("is_email_verified")
+  avatarUrl       String?   @map("avatar_url")
+  phone           String?   @db.VarChar(20)
+  lastLoginAt     DateTime? @map("last_login_at")
+
+  deletedAt DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  refreshTokens     RefreshToken[]
+  assignedLeads     Lead[]             @relation("AssignedLeads")
+  createdLeads      Lead[]             @relation("CreatedLeads")
+  activities        LeadActivity[]     @relation("ActivityCreatedBy")
+  auditLogs         AuditLog[]
+  assignedFollowUps FollowUp[]
+  notifications     Notification[]
+  uploadedBatches   ExcelUploadBatch[]
+
+  @@index([email])
+  @@index([role])
+  @@index([deletedAt])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.VarChar(255)
+  userId    String    @map("user_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at")
+  isRevoked Boolean   @default(false) @map("is_revoked")
+  userAgent String?   @map("user_agent")
+  ipAddress String?   @map("ip_address") @db.VarChar(45)
+  createdAt DateTime  @default(now()) @map("created_at")
+  revokedAt DateTime? @map("revoked_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+// ─── Phase 4 Core Entities ────────────────────────────────────────────────────
+
+model LeadSource {
+  id          String  @id @default(uuid()) @db.Uuid
+  name        String  @unique @db.VarChar(100)
+  description String? @db.Text
+  isActive    Boolean @default(true) @map("is_active")
+
+  deletedAt DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  leads Lead[]
+
+  @@index([deletedAt])
+  @@map("lead_sources")
+}
+
+model LeadStage {
+  id       String  @id @default(uuid()) @db.Uuid
+  name     String  @unique @db.VarChar(100) // e.g., "AI Calling Pending"
+  sequence Int     @default(0)
+  isActive Boolean @default(true) @map("is_active")
+
+  deletedAt DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  leads   Lead[]
+  history LeadStageHistory[]
+
+  @@index([sequence])
+  @@index([deletedAt])
+  @@map("lead_stages")
+}
+
+model Campaign {
+  id          String  @id @default(uuid()) @db.Uuid
+  name        String  @unique @db.VarChar(200)
+  description String? @db.Text
+  status      String  @default("ACTIVE") @db.VarChar(50)
+
+  deletedAt DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  leads Lead[]
+
+  @@index([status])
+  @@index([deletedAt])
+  @@map("campaigns")
+}
+
+// ─── Lead Model (Phase 1) ─────────────────────────────────────────────────────
+
+model Lead {
+  id String @id @default(uuid()) @db.Uuid
+
+  // Staged Deprecation
+  title String? @db.VarChar(200) // Deprecated: Keep temporarily
+
+  // New Core SRD Fields
+  leadName              String  @map("lead_name") @db.VarChar(200)
+  companyName           String? @map("company_name") @db.VarChar(200)
+  mobileNumber          String  @unique @map("mobile_number") @db.VarChar(20)
+  alternateMobileNumber String? @map("alternate_mobile_number") @db.VarChar(20)
+  email                 String? @db.VarChar(255)
+  city                  String? @db.VarChar(100)
+  state                 String? @db.VarChar(100)
+  country               String? @db.VarChar(100)
+
+  businessType      String?   @map("business_type") @db.VarChar(100)
+  requirementType   String?   @map("requirement_type") @db.VarChar(100)
+  currentProcess    String?   @map("current_process") @db.VarChar(200)
+  budget            Decimal?  @db.Decimal(15, 2)
+  timeline          String?   @db.VarChar(100)
+  expectedCloseDate DateTime? @map("expected_close_date") @db.Date // Kept explicitly
+  remarks           String?   @db.Text
+  lostReason        String?   @map("lost_reason") @db.Text
+  description       String?   @db.Text // Legacy, maps to remarks conceptually
+
+  // Enums
+  qualificationStatus QualificationStatus? @map("qualification_status")
+  aiCallStatus        AICallStatus?        @map("ai_call_status")
+  priority            String               @default("MEDIUM") @db.VarChar(50) // Was LeadPriority enum
+
+  // Relations
+  campaignId   String? @map("campaign_id") @db.Uuid
+  assignedToId String? @map("assigned_to_id") @db.Uuid
+  createdById  String  @map("created_by_id") @db.Uuid
+  leadSourceId String? @map("lead_source_id") @db.Uuid
+  leadStageId  String? @map("lead_stage_id") @db.Uuid
+
+  // Soft delete
+  deletedAt DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  // Relationships
+  assignedTo User?       @relation("AssignedLeads", fields: [assignedToId], references: [id])
+  createdBy  User        @relation("CreatedLeads", fields: [createdById], references: [id])
+  campaign   Campaign?   @relation(fields: [campaignId], references: [id])
+  leadSource LeadSource? @relation(fields: [leadSourceId], references: [id])
+  leadStage  LeadStage?  @relation(fields: [leadStageId], references: [id])
+
+  activities    LeadActivity[]
+  stageHistory  LeadStageHistory[]
+  followUps     FollowUp[]
+  documents     LeadDocument[]
+  tags          LeadTag[]
+  aiCallLogs    AICallLog[]
+  notifications Notification[]     @relation("LeadNotifications")
+
+  @@index([assignedToId])
+  @@index([leadStageId])
+  @@index([leadSourceId])
+  @@index([campaignId])
+  @@index([qualificationStatus])
+  @@index([aiCallStatus])
+  @@index([deletedAt])
+  @@index([createdAt])
+  @@map("leads")
+}
+
+model LeadStageHistory {
+  id          String  @id @default(uuid()) @db.Uuid
+  leadId      String  @map("lead_id") @db.Uuid
+  fromStageId String? @map("from_stage_id") @db.Uuid
+  toStageId   String  @map("to_stage_id") @db.Uuid
+  changedById String  @map("changed_by_id") @db.Uuid
+  notes       String? @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  lead    Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  toStage LeadStage @relation(fields: [toStageId], references: [id])
+
+  @@index([leadId])
+  @@index([createdAt])
+  @@map("lead_stage_history")
+}
+
+// ─── Phase 2 Supporting Models ────────────────────────────────────────────────
+
+model FollowUp {
+  id             String   @id @default(uuid()) @db.Uuid
+  leadId         String   @map("lead_id") @db.Uuid
+  assignedUserId String   @map("assigned_user_id") @db.Uuid
+  followUpDate   DateTime @map("follow_up_date")
+  notes          String?  @db.Text
+  status         String   @default("PENDING") @db.VarChar(50) // PENDING, COMPLETED, MISSED
+
+  deletedAt DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  lead         Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  assignedUser User @relation(fields: [assignedUserId], references: [id])
+
+  @@index([assignedUserId, followUpDate])
+  @@index([status])
+  @@index([deletedAt])
+  @@map("follow_ups")
+}
+
+model Notification {
+  id      String  @id @default(uuid()) @db.Uuid
+  userId  String  @map("user_id") @db.Uuid
+  title   String  @db.VarChar(200)
+  message String  @db.Text
+  type    String  @db.VarChar(50) // SYSTEM, LEAD_ASSIGNED, FOLLOW_UP, etc.
+  isRead  Boolean @default(false) @map("is_read")
+
+  // Linking fields
+  linkType String? @map("link_type") @db.VarChar(50) // e.g., "LEAD", "CAMPAIGN"
+  linkId   String? @map("link_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lead Lead? @relation("LeadNotifications", fields: [linkId], references: [id], map: "linkId_lead_fkey")
+
+  @@index([userId, isRead])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+model ExcelUploadBatch {
+  id           String @id @default(uuid()) @db.Uuid
+  uploadedById String @map("uploaded_by_id") @db.Uuid
+  fileName     String @map("file_name") @db.VarChar(255)
+
+  // Batch Metrics
+  totalRecords     Int @default(0) @map("total_records")
+  validRecords     Int @default(0) @map("valid_records")
+  invalidRecords   Int @default(0) @map("invalid_records")
+  duplicateRecords Int @default(0) @map("duplicate_records")
+  importedRecords  Int @default(0) @map("imported_records")
+
+  deletedAt DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  uploadedBy User               @relation(fields: [uploadedById], references: [id])
+  errors     ExcelUploadError[]
+
+  @@index([uploadedById])
+  @@index([deletedAt])
+  @@map("excel_upload_batches")
+}
+
+model ExcelUploadError {
+  id                  String  @id @default(uuid()) @db.Uuid
+  batchId             String  @map("batch_id") @db.Uuid
+  rowNumber           Int     @map("row_number")
+  leadName            String? @map("lead_name") @db.VarChar(255)
+  mobileNumber        String? @map("mobile_number") @db.VarChar(50)
+  errorReason         String  @map("error_reason") @db.Text
+  suggestedCorrection String? @map("suggested_correction") @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  batch ExcelUploadBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId])
+  @@map("excel_upload_errors")
+}
+
+// ─── Phase 3 AI Framework Models ───────────────────────────────────────────────
+
+model AICallScript {
+  id             String  @id @default(uuid()) @db.Uuid
+  name           String  @db.VarChar(200)
+  openingMessage String  @map("opening_message") @db.Text
+  closingMessage String  @map("closing_message") @db.Text
+  isActive       Boolean @default(true) @map("is_active")
+
+  deletedAt DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  questions AIQualificationQuestion[]
+
+  @@index([deletedAt])
+  @@map("ai_call_scripts")
+}
+
+model AIQualificationQuestion {
+  id       String @id @default(uuid()) @db.Uuid
+  scriptId String @map("script_id") @db.Uuid
+  question String @db.Text
+  sequence Int    @default(0)
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  script AICallScript @relation(fields: [scriptId], references: [id], onDelete: Cascade)
+
+  @@index([scriptId])
+  @@index([sequence])
+  @@map("ai_qualification_questions")
+}
+
+model AICallLog {
+  id                  String       @id @default(uuid()) @db.Uuid
+  leadId              String       @map("lead_id") @db.Uuid
+  callStatus          AICallStatus @map("call_status")
+  callDuration        Int?         @map("call_duration") // seconds
+  qualificationResult String?      @map("qualification_result") @db.VarChar(50)
+
+  deletedAt DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  lead       Lead              @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  transcript AICallTranscript?
+
+  @@index([leadId])
+  @@index([callStatus])
+  @@index([deletedAt])
+  @@map("ai_call_logs")
+}
+
+model AICallTranscript {
+  id         String  @id @default(uuid()) @db.Uuid
+  callLogId  String  @unique @map("call_log_id") @db.Uuid
+  transcript String? @db.Text
+  summary    String? @db.Text
+  sentiment  String? @db.VarChar(50)
+  intent     String? @db.VarChar(100)
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  callLog AICallLog @relation(fields: [callLogId], references: [id], onDelete: Cascade)
+
+  @@map("ai_call_transcripts")
+}
+
+// ─── Legacy Supporting Models (Tags, Docs, Activities) ────────────────────────
+
+model LeadActivity {
+  id          String       @id @default(uuid()) @db.Uuid
+  leadId      String       @map("lead_id") @db.Uuid
+  createdById String       @map("created_by_id") @db.Uuid
+  type        ActivityType
+  title       String       @db.VarChar(300)
+  description String?      @db.Text
+  metadata    Json?
+  scheduledAt DateTime?    @map("scheduled_at")
+  completedAt DateTime?    @map("completed_at")
+  durationMin Int?         @map("duration_min")
+  isInternal  Boolean      @default(false) @map("is_internal")
+
+  deletedAt DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  lead      Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  createdBy User @relation("ActivityCreatedBy", fields: [createdById], references: [id])
+
+  @@index([leadId])
+  @@index([createdById])
+  @@index([type])
+  @@index([createdAt])
+  @@index([deletedAt])
+  @@map("lead_activities")
+}
+
+model LeadDocument {
+  id              String          @id @default(uuid()) @db.Uuid
+  leadId          String          @map("lead_id") @db.Uuid
+  fileName        String          @map("file_name") @db.VarChar(255)
+  fileSize        Int             @map("file_size")
+  mimeType        String          @map("mime_type") @db.VarChar(100)
+  storageKey      String          @map("storage_key") @db.VarChar(1000)
+  storageProvider StorageProvider @map("storage_provider")
+  uploadedById    String          @map("uploaded_by_id") @db.Uuid
+
+  deletedAt DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+  @@index([deletedAt])
+  @@map("lead_documents")
+}
+
+model LeadTag {
+  id        String   @id @default(uuid()) @db.Uuid
+  leadId    String   @map("lead_id") @db.Uuid
+  tag       String   @db.VarChar(50)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@unique([leadId, tag])
+  @@index([tag])
+  @@map("lead_tags")
+}
+
+model AuditLog {
+  id           String      @id @default(uuid()) @db.Uuid
+  userId       String?     @map("user_id") @db.Uuid
+  action       AuditAction
+  resource     String      @db.VarChar(100)
+  resourceId   String?     @map("resource_id") @db.Uuid
+  oldValues    Json?       @map("old_values")
+  newValues    Json?       @map("new_values")
+  ipAddress    String?     @map("ip_address") @db.VarChar(45)
+  userAgent    String?     @map("user_agent")
+  statusCode   Int?        @map("status_code")
+  errorMessage String?     @map("error_message") @db.Text
+  metadata     Json?
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([action])
+  @@index([resource])
+  @@index([resourceId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
